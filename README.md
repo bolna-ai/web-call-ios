@@ -51,7 +51,7 @@ Add your own app-user authentication to that route.
 | | |
 |---|---|
 | `BolnaWebCall(source:userData:iceTransportPolicy:)` | `source`: `.url(URL)`, `.provider { try await ... }` or `.session(Session)` (single-use). `iceTransportPolicy: .relay` forces TURN |
-| `start(userData:) async throws` | Mint → mic permission → connect. Returns when the agent answers |
+| `start(userData:) async throws` | Mic permission → mint → connect. Returns when the agent answers |
 | `stop() async` | Hang up and release everything. Idempotent |
 | `setMuted(_:)`, `isMuted` | Mute the mic without ending the call |
 | `state` | `.idle`, `.connecting`, `.ringing`, `.active`, `.ended` |

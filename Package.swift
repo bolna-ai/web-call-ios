@@ -19,5 +19,7 @@ let package = Package(
             dependencies: ["BolnaWebCallCore", .product(name: "WebRTC", package: "WebRTC")]
         ),
         .testTarget(name: "BolnaWebCallCoreTests", dependencies: ["BolnaWebCallCore"]),
+        // start() ordering, with the permission prompt and the mint scripted: no WebRTC, no network
+        .testTarget(name: "BolnaWebCallTests", dependencies: ["BolnaWebCall"]),
     ]
 )
