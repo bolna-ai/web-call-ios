@@ -36,6 +36,8 @@ public final class BolnaWebCall: NSObject {
     private let userData: [String: Any]?
     private let iceTransportPolicy: IceTransportPolicy
     private var sessionConsumed = false
+    /// Asks the OS for the record permission. Internal so tests can script the prompt.
+    var requestRecordPermission: () async -> Bool = BolnaWebCall.systemRecordPermission
 
     private static let connectTimeout: TimeInterval = 30
     private static let iceGatheringTimeout: TimeInterval = 2
@@ -70,7 +72,7 @@ public final class BolnaWebCall: NSObject {
 
     // MARK: - public API
 
-    /// Mint → mic permission → connect. Returns once the agent answers.
+    /// Mic permission → mint → connect. Returns once the agent answers.
     @MainActor
     public func start(userData overrideUserData: [String: Any]? = nil) async throws {
         guard state == .idle || state == .ended else {
@@ -83,12 +85,14 @@ public final class BolnaWebCall: NSObject {
         isMuted = false
         setState(.connecting)
         do {
-            let session = try await fetchSession(userData: overrideUserData ?? userData)
-            try checkCancelled(token)
-            runId = session.runId
+            // ask for the mic before minting: a session is single-use, short-lived and holds a
+            // concurrency slot, so a denial must not waste one and a slow prompt must not outlive it
             try await requestMicrophone()
             try checkCancelled(token)
             onMediaPermission?()
+            let session = try await fetchSession(userData: overrideUserData ?? userData)
+            try checkCancelled(token)
+            runId = session.runId
             try await connect(session: session, token: token)
             try checkCancelled(token)
             setState(.active)
@@ -152,15 +156,20 @@ public final class BolnaWebCall: NSObject {
         }
     }
 
-    private func requestMicrophone() async throws {
+    private static func systemRecordPermission() async -> Bool {
         #if os(iOS)
-        let granted = await withCheckedContinuation { c in
+        return await withCheckedContinuation { c in
             AVAudioSession.sharedInstance().requestRecordPermission { c.resume(returning: $0) }
         }
         #else
-        let granted = await AVCaptureDevice.requestAccess(for: .audio)
+        return await AVCaptureDevice.requestAccess(for: .audio)
         #endif
-        guard granted else { throw CallError(.microphoneDenied, "Microphone access was denied") }
+    }
+
+    private func requestMicrophone() async throws {
+        guard await requestRecordPermission() else {
+            throw CallError(.microphoneDenied, "Microphone access was denied")
+        }
         #if os(iOS)
         let audio = RTCAudioSession.sharedInstance()
         audio.lockForConfiguration()
