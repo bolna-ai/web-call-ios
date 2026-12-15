@@ -16,8 +16,10 @@ public final class SipCall {
         public var register: Bool
         public var dialExtension: String
         public var userAgent: String
+        /// Asks the server for the live transcript in this mode; nil sends none.
+        public var transcript: TranscriptMode?
 
-        public init(session: Session, userAgent: String = "BolnaWebCall") {
+        public init(session: Session, userAgent: String = "BolnaWebCall", transcript: TranscriptMode? = nil) {
             host = URL(string: session.wssUrl)?.host ?? session.sipDomain
             uriUser = session.sipRegister ? session.sipUsername : session.runId
             authUsername = session.sipUsername
@@ -27,6 +29,7 @@ public final class SipCall {
             register = session.sipRegister
             dialExtension = "7000"
             self.userAgent = userAgent
+            self.transcript = transcript
         }
     }
 
@@ -39,6 +42,8 @@ public final class SipCall {
         case failed(code: CallError.Code, status: Int?)
         /// Server hung up an established call.
         case remoteHangup
+        /// An in-call INFO from the server (already answered 200 OK), such as a live transcript event.
+        case info(contentType: String?, body: String)
     }
 
     private enum Phase { case idle, registering, inviting, early, confirmed, terminated }
@@ -156,6 +161,7 @@ public final class SipCall {
             ("X-Run-Id", config.runId),
             ("Content-Type", "application/sdp"),
         ]
+        if let transcript = config.transcript { headers.append(("X-Transcript", transcript.rawValue)) }
         if let inviteAuthHeader { headers.append(inviteAuthHeader) }
         send(SipMessage(startLine: "INVITE \(targetURI) SIP/2.0", headers: headers, body: offerSdp).serialize())
     }
@@ -331,6 +337,14 @@ public final class SipCall {
                 phase = .terminated
                 onEvent(.remoteHangup)
             }
+        case "INFO":
+            // only our own call's INFO may reach the app; anyone can route one to this socket
+            guard q.header("Call-ID") == callId else {
+                respond(to: q, status: 481, reason: "Call/Transaction Does Not Exist")
+                return
+            }
+            respond(to: q, status: 200, reason: "OK")
+            onEvent(.info(contentType: q.header("Content-Type"), body: q.body))
         case "INVITE":
             // session refresh re-INVITE: keep the current media, answer with our original SDP
             if phase == .confirmed {
