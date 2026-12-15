@@ -56,4 +56,23 @@ final class TranscriptTests: XCTestCase {
             TranscriptLine(id: 1, role: .user, text: "I want to move my booking", interrupted: false, interim: false),
         ])
     }
+
+    func testARemovedLineStaysRemovedWhenAnOlderUpdateArrivesLate() {
+        var transcript = Transcript()
+        transcript.apply(change(1, 1, .assistant, "Sure.", interim: true))
+        transcript.apply(change(3, 1, .assistant, removed: true))
+
+        let applied = transcript.apply(change(2, 1, .assistant, "Sure. Your", interim: true))
+
+        XCTAssertFalse(applied)
+        XCTAssertEqual(transcript.lines, [])
+    }
+
+    func testLinesComeOutOldestFirstEvenWhenTwoNewOnesArriveSwapped() {
+        var transcript = Transcript()
+        transcript.apply(change(2, 2, .assistant, "Sure."))
+        transcript.apply(change(1, 1, .user, "I want to check my order"))
+
+        XCTAssertEqual(transcript.lines.map(\.id), [1, 2])
+    }
 }

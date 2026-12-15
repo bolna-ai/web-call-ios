@@ -126,6 +126,8 @@ final class SipCallTests: XCTestCase {
         XCTAssertNil(sent.last?.header("X-Transcript"))
         makeCall(transcript: .interim).start(offerSdp: "sdp")
         XCTAssertEqual(sent.last?.header("X-Transcript"), "interim")
+        makeCall(transcript: .final).start(offerSdp: "sdp")
+        XCTAssertEqual(sent.last?.header("X-Transcript"), "final")
     }
 
     func testInfoIsAnsweredAndReported() throws {

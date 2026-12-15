@@ -57,22 +57,22 @@ extension TranscriptEvent {
 
 /// The live transcript: applies events and keeps the lines oldest first.
 public struct Transcript {
-    private var order: [Int] = []
     private var held: [Int: (line: TranscriptLine, seq: Int)] = [:]
+    // line id -> seq of its removal: an older update for that line arriving late must not bring it back
+    private var removed: [Int: Int] = [:]
 
     public init() {}
 
-    public var lines: [TranscriptLine] { order.compactMap { held[$0]?.line } }
+    public var lines: [TranscriptLine] { held.keys.sorted().compactMap { held[$0]?.line } }
 
     /// Applies `event`; false when it's older than the line it would change.
     @discardableResult
     public mutating func apply(_ event: TranscriptEvent) -> Bool {
-        if let current = held[event.id], current.seq > event.seq { return false }
+        if let seen = held[event.id]?.seq ?? removed[event.id], seen > event.seq { return false }
         if event.removed {
             held[event.id] = nil
-            order.removeAll { $0 == event.id }
+            removed[event.id] = event.seq
         } else {
-            if held[event.id] == nil { order.append(event.id) }
             let line = TranscriptLine(id: event.id, role: event.role, text: event.text ?? "",
                                       interrupted: event.interrupted, interim: event.interim)
             held[event.id] = (line, event.seq)
