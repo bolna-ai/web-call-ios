@@ -6,7 +6,7 @@ final class SipCallTests: XCTestCase {
     var sent: [SipMessage] = []
     var events: [SipCall.Event] = []
 
-    func makeCall(register: Bool = false) -> SipCall {
+    func makeCall(register: Bool = false, transcript: TranscriptMode? = nil) -> SipCall {
         let session = Session(
             runId: "run_1", agentId: "agent_1", sipUsername: "u1", sipPassword: "pw", sipDomain: "d",
             wssUrl: "wss://sip.example.com/ws", sipRegister: register, expiresIn: 120, iceServers: []
@@ -14,7 +14,7 @@ final class SipCallTests: XCTestCase {
         sent = []
         events = []
         return SipCall(
-            config: .init(session: session),
+            config: .init(session: session, transcript: transcript),
             send: { [unowned self] in self.sent.append(SipMessage.parse($0)!) },
             onEvent: { [unowned self] in self.events.append($0) }
         )
@@ -119,6 +119,41 @@ final class SipCallTests: XCTestCase {
         XCTAssertEqual(sent.last?.header("CSeq"), "10 BYE")
         XCTAssertEqual(events.last, .remoteHangup)
         XCTAssertFalse(call.isEstablished)
+    }
+
+    func testInviteAsksForTheTranscriptOnlyWhenSet() throws {
+        makeCall().start(offerSdp: "sdp")
+        XCTAssertNil(sent.last?.header("X-Transcript"))
+        makeCall(transcript: .interim).start(offerSdp: "sdp")
+        XCTAssertEqual(sent.last?.header("X-Transcript"), "interim")
+        makeCall(transcript: .final).start(offerSdp: "sdp")
+        XCTAssertEqual(sent.last?.header("X-Transcript"), "final")
+    }
+
+    func testInfoIsAnsweredAndReported() throws {
+        let call = makeCall()
+        call.start(offerSdp: "sdp")
+        call.receive(reply(sent.last!, 200, "OK", extra: [("Contact", "<sip:fs@h>")], body: "ans"))
+        let body = #"{"type":"transcript","seq":1,"id":1,"role":"user","text":"Hi","ts":1}"#
+        let info = SipMessage(startLine: "INFO sip:run_1@x.invalid;transport=ws SIP/2.0", headers: [
+            ("Via", "SIP/2.0/WSS 10.0.0.1;branch=z9hG4bKinfo"), ("From", "<sip:7000@h>;tag=srv"),
+            ("To", "<sip:run_1@h>;tag=mine"), ("Call-ID", sent.last!.header("Call-ID")!), ("CSeq", "11 INFO"),
+            ("Content-Type", "application/json"),
+        ], body: body).serialize()
+        call.receive(info)
+        XCTAssertEqual(sent.last?.startLine, "SIP/2.0 200 OK")
+        XCTAssertEqual(sent.last?.header("CSeq"), "11 INFO")
+        XCTAssertEqual(events.last, .info(contentType: "application/json", body: body))
+
+        let reported = events.count
+        let foreign = SipMessage(startLine: "INFO sip:run_1@x.invalid;transport=ws SIP/2.0", headers: [
+            ("Via", "SIP/2.0/WSS 10.0.0.9;branch=z9hG4bKforeign"), ("From", "<sip:x@h>;tag=other"),
+            ("To", "<sip:run_1@h>;tag=mine"), ("Call-ID", "someone-elses-call"), ("CSeq", "1 INFO"),
+            ("Content-Type", "application/json"),
+        ], body: body).serialize()
+        call.receive(foreign)
+        XCTAssertEqual(sent.last?.startLine, "SIP/2.0 481 Call/Transaction Does Not Exist")
+        XCTAssertEqual(events.count, reported)
     }
 
     func testHangupWhileRingingSendsCancel() throws {

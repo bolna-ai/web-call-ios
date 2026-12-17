@@ -27,14 +27,20 @@ public final class BolnaWebCall: NSObject {
     public var onError: ((CallError) -> Void)?
     /// Agent audio level 0...1, about 10 times a second.
     public var onVolumeLevel: ((Double) -> Void)?
+    /// A transcript line was added, changed or removed; `transcript` has the whole list. Needs `transcript:` at init.
+    public var onTranscript: ((TranscriptEvent) -> Void)?
 
     public private(set) var state: CallState = .idle
     public private(set) var runId: String?
     public private(set) var isMuted = false
+    /// The current call's live transcript, oldest line first, every change applied. Cleared when a new call starts.
+    public var transcript: [TranscriptLine] { transcriptState.lines }
 
     private let source: SessionSource
     private let userData: [String: Any]?
     private let iceTransportPolicy: IceTransportPolicy
+    private let transcriptMode: TranscriptMode?
+    private var transcriptState = Transcript()
     private var sessionConsumed = false
 
     private static let connectTimeout: TimeInterval = 30
@@ -62,10 +68,14 @@ public final class BolnaWebCall: NSObject {
     private var disconnectTimer: DispatchWorkItem?
     private var volumeTimer: DispatchSourceTimer?
 
-    public init(source: SessionSource, userData: [String: Any]? = nil, iceTransportPolicy: IceTransportPolicy = .all) {
+    /// `transcript` asks for the live transcript: `.final` sends each line once it's complete, `.interim` also sends
+    /// it while it's being spoken (`interim`). Off when nil.
+    public init(source: SessionSource, userData: [String: Any]? = nil, iceTransportPolicy: IceTransportPolicy = .all,
+                transcript: TranscriptMode? = nil) {
         self.source = source
         self.userData = userData
         self.iceTransportPolicy = iceTransportPolicy
+        self.transcriptMode = transcript
     }
 
     // MARK: - public API
@@ -81,6 +91,7 @@ public final class BolnaWebCall: NSObject {
         attempt += 1
         let token = attempt
         isMuted = false
+        transcriptState = Transcript()
         setState(.connecting)
         do {
             let session = try await fetchSession(userData: overrideUserData ?? userData)
@@ -184,7 +195,7 @@ public final class BolnaWebCall: NSObject {
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             connectContinuation = continuation
-            let call = SipCall(config: .init(session: session, userAgent: "BolnaWebCall-iOS"))
+            let call = SipCall(config: .init(session: session, userAgent: "BolnaWebCall-iOS", transcript: transcriptMode))
             call.send = { [weak self] frame in
                 self?.socket?.send(.string(frame)) { _ in }
             }
@@ -235,6 +246,11 @@ public final class BolnaWebCall: NSObject {
             } else {
                 teardown(reason: .remoteHangup)
             }
+        case .info(let contentType, let body):
+            // a late INFO from an earlier call still carries that call's peer
+            guard pc === peerConnection, let event = TranscriptEvent(contentType: contentType, body: body),
+                  transcriptState.apply(event) else { return }
+            onTranscript?(event)
         }
     }
 

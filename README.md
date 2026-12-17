@@ -50,15 +50,20 @@ Add your own app-user authentication to that route.
 
 | | |
 |---|---|
-| `BolnaWebCall(source:userData:iceTransportPolicy:)` | `source`: `.url(URL)`, `.provider { try await ... }` or `.session(Session)` (single-use). `iceTransportPolicy: .relay` forces TURN |
+| `BolnaWebCall(source:userData:iceTransportPolicy:transcript:)` | `source`: `.url(URL)`, `.provider { try await ... }` or `.session(Session)` (single-use). `iceTransportPolicy: .relay` forces TURN. `transcript: .final` or `.interim` turns on the live transcript |
 | `start(userData:) async throws` | Mint → mic permission → connect. Returns when the agent answers |
 | `stop() async` | Hang up and release everything. Idempotent |
 | `setMuted(_:)`, `isMuted` | Mute the mic without ending the call |
 | `state` | `.idle`, `.connecting`, `.ringing`, `.active`, `.ended` |
 | `runId` | The call's execution id (matches call history and webhooks) |
+| `transcript` | The live transcript so far: `[TranscriptLine]` (`id`, `role`, `text`, `interrupted`, `interim`), oldest first, every change applied. Cleared when a new call starts |
 
 Callbacks (main queue): `onStateChange`, `onMediaPermission`, `onCallStart`, `onCallEnd`
-(`.localHangup`, `.remoteHangup`, `.failed`), `onError`, `onVolumeLevel` (0...1, ~10×/sec).
+(`.localHangup`, `.remoteHangup`, `.failed`), `onError`, `onVolumeLevel` (0...1, ~10×/sec), `onTranscript`.
+
+`onTranscript` gets one `TranscriptEvent` per change (needs `transcript:`): `.final` sends each line once it's complete,
+`.interim` also sends it while it's spoken (`interim`). Redraw from `call.transcript`, which has every change applied.
+Show `text` as plain text: it holds the caller's speech and the agent's LLM output.
 
 `CallError.Code`: `mint_failed`, `at_capacity` (with `scope`), `microphone_denied`,
 `connect_failed`, `call_rejected`, `already_active`.
