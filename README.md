@@ -13,7 +13,7 @@ Swift Package Manager: in Xcode, **File → Add Package Dependencies…** and en
 `https://github.com/bolna-ai/web-call-ios`. Or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/bolna-ai/web-call-ios.git", from: "0.1.0")
+.package(url: "https://github.com/bolna-ai/web-call-ios.git", from: "0.1.1")
 ```
 
 Then add `NSMicrophoneUsageDescription` to `Info.plist`. To keep calls running in the
